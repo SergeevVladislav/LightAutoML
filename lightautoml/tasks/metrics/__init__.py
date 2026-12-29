@@ -15,6 +15,7 @@ from .classification import gini
 from .classification import gini_with_nans
 from .classification import hamming_accuracy
 from .classification import label_metric
+from .classification import multiclass_log_loss
 from .classification import multilabel_brier_loss
 from .classification import multilabel_ece
 from .classification import partial_auc
@@ -132,7 +133,7 @@ _register(["multilabel"], ["ece"], multilabel_ece, False, ["n_bins"])
 _register(["multilabel"], ["brier_loss", "brier_score"], multilabel_brier_loss, False)
 _register(["binary"], ["rec@spec", "recall_at_specificity"], recall_at_specificity, True, ["threshold"])
 _register(["binary"], ["aucroc@fpr", "partial_auc"], partial_auc, True, ["threshold"])
-_register(["multiclass"], ["logloss"], skm.log_loss, False)
+_register(["multiclass"], ["logloss"], multiclass_log_loss, False)
 for _mode in ("ovr", "ovo"):
     _register(["multiclass"], ["roc_auc_score_" + _mode], partial(skm.roc_auc_score, multi_class=_mode), True)
 for _average in ("micro", "macro", "samples"):

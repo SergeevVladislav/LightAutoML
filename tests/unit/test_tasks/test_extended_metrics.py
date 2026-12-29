@@ -292,3 +292,27 @@ def test_registered_task_metrics_evaluate_real_shapes(task_name, name):
         assert task.losses["torch"].metric_func(target, pred[:, None]) == pytest.approx(
             value if task.greater_is_better else -value
         )
+
+
+def test_specificity_includes_the_exact_decimal_boundary():
+    target = [0, 0, 0, 0, 1, 0]
+    pred = [6, 5, 4, 3, 2, 1]
+    assert get_metric("rec@spec", threshold=0.2)(target, pred) == 1
+    assert get_metric("rec@spec", threshold=0.20001)(target, pred) == 0
+
+
+@pytest.mark.parametrize("target", [[0, 2], [2, 2]])
+def test_multiclass_logloss_accepts_incomplete_validation_classes(target):
+    pred = np.array([[0.6, 0.3, 0.1], [0.1, 0.2, 0.7]])
+    weights = [1, 2]
+    expected = skm.log_loss(target, pred, labels=[0, 1, 2], sample_weight=weights)
+    metric = get_metric("logloss", task="multiclass")
+    assert metric(target, pred, sample_weight=weights) == pytest.approx(expected)
+    task = Task("multiclass", metric="logloss")
+    assert task.metric_func(target, pred, sample_weight=weights) == pytest.approx(expected)
+
+
+def test_multiclass_logloss_preserves_unencoded_labels():
+    pred = [[0.8, 0.1, 0.1], [0.1, 0.8, 0.1], [0.1, 0.1, 0.8]]
+    target = ["a", "b", "c"]
+    assert get_metric("logloss", task="multiclass")(target, pred) == pytest.approx(skm.log_loss(target, pred))

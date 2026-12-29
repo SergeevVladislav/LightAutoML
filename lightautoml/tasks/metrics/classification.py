@@ -3,6 +3,7 @@
 import numpy as np
 
 from sklearn.metrics import hamming_loss
+from sklearn.metrics import log_loss
 from sklearn.metrics import roc_auc_score
 from sklearn.metrics import roc_curve
 
@@ -19,6 +20,17 @@ def label_metric(y_true, y_pred, sample_weight=None, metric=None, multiclass=Fal
         raise ValueError("Predictions must be finite.")
     labels = pred.argmax(axis=1) if multiclass else (pred >= cutoff).astype(int)
     return float(metric(y_true, labels, sample_weight=sample_weight, **kwargs))
+
+
+def multiclass_log_loss(y_true, y_pred, sample_weight=None):
+    """Keep the full probability schema when a fold lacks encoded classes."""
+    target, pred = np.asarray(y_true), np.asarray(y_pred)
+    labels = None
+    if pred.ndim == 2 and pred.shape[1] > 1 and target.ndim == 1 and target.dtype.kind in "biuf":
+        classes = np.arange(pred.shape[1])
+        if np.isin(target, classes).all():
+            labels = classes
+    return log_loss(target, pred, sample_weight=sample_weight, labels=labels)
 
 
 def gini(y_true, y_pred, sample_weight=None):
@@ -68,7 +80,10 @@ def recall_at_specificity(y_true, y_pred, sample_weight=None, threshold=0.99):
     # Collinear ROC points still represent attainable score thresholds. Dropping
     # them can discard the best recall satisfying the specificity constraint.
     fpr, recall, _ = roc_curve(target, y_pred, sample_weight=weights, drop_intermediate=False)
-    return float(recall[1 - fpr >= threshold].max())
+    # Subtracting the FPR can round a boundary such as 1 - 0.8 below 0.2.
+    specificity = 1 - fpr
+    eligible = (specificity >= threshold) | np.isclose(specificity, threshold, rtol=0, atol=np.finfo(float).eps)
+    return float(recall[eligible].max())
 
 
 def partial_auc(y_true, y_pred, sample_weight=None, threshold=0.99):
