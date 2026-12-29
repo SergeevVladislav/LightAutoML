@@ -15,6 +15,7 @@ from lightautoml.addons.uplift.metalearners import SLearner
 from lightautoml.addons.uplift.metalearners import T2Learner
 from lightautoml.addons.uplift.metalearners import XLearner
 from lightautoml.automl.base import AutoML
+from lightautoml.dataset.roles import NumericRole
 from lightautoml.tasks import Task
 from lightautoml.validation.np_iterators import UpliftIterator
 
@@ -236,3 +237,37 @@ def test_completed_model_timeout_is_logged(uplift_frame, caplog):
     model.fit(uplift_frame, {"target": "y", "treatment": "w"})
     assert "SLearner is trained, but time limit exceeded." in caplog.text
     assert model._is_fitted
+
+
+@pytest.mark.parametrize("klass", [SLearner, T2Learner])
+@pytest.mark.parametrize("columns", ["x", ["x"]])
+def test_treatment_preserves_other_forced_numeric_inputs(klass, columns, uplift_frame):
+    learner = RecordingLearner()
+    if klass is SLearner:
+        model = klass(learner=learner)
+    else:
+        model = klass(treatment_learner=learner, control_learner=RecordingLearner())
+    forced = NumericRole(force_input=True)
+    roles = {"target": "y", "treatment": "w", forced: columns}
+    model.fit(uplift_frame, roles)
+    assert learner.calls[0][1][forced] == ["x", "w"]
+    assert roles[forced] == columns
+
+
+def test_tx_failed_refit_invalidates_previous_winner(uplift_frame, monkeypatch):
+    auto = AutoUpliftTX(Task("reg"))
+    auto._best_metalearner = Mock()
+    auto._best_metalearner_wrap = Mock()
+
+    def fail_stage(*args):
+        auto._trained_stage_baselearners[("outcome_control",)].append(object())
+        raise RuntimeError("interrupted fit")
+
+    monkeypatch.setattr(auto, "_generate_stage_baselearner_candidates", lambda: iter([()]))
+    monkeypatch.setattr(auto, "_evaluate", fail_stage)
+    with pytest.raises(RuntimeError, match="interrupted fit"):
+        auto.fit(uplift_frame, {"target": "y", "treatment": "w"})
+    with pytest.raises(AssertionError, match="First call"):
+        auto.predict(uplift_frame)
+    with pytest.raises(AssertionError, match="First call"):
+        auto.create_best_metalearner(need_report=False)

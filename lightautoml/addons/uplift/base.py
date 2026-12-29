@@ -1056,8 +1056,8 @@ class AutoUpliftTX(BaseAutoUplift):
         self.baselearners = baselearners
         self.metalearners = metalearners if len(metalearners) > 0 else list(self.__MAP_META_TO_STAGES__)
 
-        self._best_metalearner: MetaLearner
-        self._best_metalearner_wrap: MetaLearnerWrapper
+        self._best_metalearner: Optional[MetaLearner] = None
+        self._best_metalearner_wrap: Optional[MetaLearnerWrapper] = None
 
         self._trained_stage_baselearners: Dict[
             MLStageFullName,
@@ -1078,10 +1078,12 @@ class AutoUpliftTX(BaseAutoUplift):
             verbose: Verbose.
 
         """
-        train_data, test_data, test_treatment, test_target = self._prepare_data(data, roles)
-
+        self._best_metalearner = None
+        self._best_metalearner_wrap = None
         self._trained_stage_baselearners.clear()
         self._metalearner_metrics.clear()
+
+        train_data, test_data, test_treatment, test_target = self._prepare_data(data, roles)
         self._timer.start()
 
         for stage_info in self._generate_stage_baselearner_candidates():
@@ -1138,7 +1140,7 @@ class AutoUpliftTX(BaseAutoUplift):
             metalearner_deco: Best metalearner is wrapped or not by ReportDecoUplift.
 
         """
-        assert len(self._trained_stage_baselearners) > 0, "First call 'self.fit(...), to choose best metalearner."
+        assert self._best_metalearner_wrap is not None, "First call 'self.fit(...), to choose best metalearner."
 
         ml_wrap = deepcopy(self._best_metalearner_wrap)
 

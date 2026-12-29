@@ -128,6 +128,19 @@ class MetaLearner(metaclass=ABCMeta):
             raise NotTrainedError()
 
 
+def _roles_with_treatment_feature(roles, treatment_role):
+    """Keep treatment and any existing mandatory numeric predictors."""
+    result = copy.deepcopy(roles)
+    treatment = result.pop(treatment_role)
+    forced = NumericRole(force_input=True)
+    if forced in result:
+        columns = result[forced]
+        result[forced] = [columns, treatment] if isinstance(columns, str) else [*columns, treatment]
+    else:
+        result[forced] = treatment
+    return result
+
+
 class SLearner(MetaLearner):
     """SLearner.
 
@@ -178,9 +191,7 @@ class SLearner(MetaLearner):
         ) = _get_treatment_role(roles)
         self._treatment_col = treatment_col
 
-        uplift_roles = copy.deepcopy(roles)
-        uplift_roles.pop(treatment_role)
-        uplift_roles[NumericRole(force_input=True)] = treatment_col
+        uplift_roles = _roles_with_treatment_feature(roles, treatment_role)
 
         self.learner.fit_predict(
             train_data,
@@ -400,9 +411,7 @@ class T2Learner(MetaLearner):
         _, target_col = _get_target_role(roles)
         self._treatment_col = treatment_col
 
-        new_roles = copy.deepcopy(roles)
-        new_roles.pop(treatment_role)
-        new_roles[NumericRole(force_input=True)] = treatment_col
+        new_roles = _roles_with_treatment_feature(roles, treatment_role)
 
         train_data_c = train_data.copy()
         treatment_values = train_data_c[treatment_col].values
