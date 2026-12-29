@@ -58,11 +58,12 @@ uses the model's initial parameters. Invalid search-space distribution types
 are rejected before tuning; keyboard interrupts still propagate. Failures
 caused by invalid data or initial parameters can also affect the final fit.
 
-XGBoost predictions and feature importance use ``best_iteration`` when it is
-available, including when training reaches its iteration limit. Unused
-features receive zero importance and retain their original names. Prediction
-with ``booster="gblinear"`` uses the final coefficients because tree iteration
-ranges do not apply to linear boosters.
+Newly fitted XGBoost models use ``best_iteration`` for predictions and feature
+importance when available, even at the iteration limit. Models saved before
+this change keep using all trees when loaded. Unused features receive zero
+importance and retain their original names. Linear boosters use the final
+coefficients for prediction and their absolute values for importance,
+averaged across classes for multiclass models.
 
 For multiclass training, probability columns cover the encoded classes in
 both training and validation data. CatBoost keeps these columns when a class

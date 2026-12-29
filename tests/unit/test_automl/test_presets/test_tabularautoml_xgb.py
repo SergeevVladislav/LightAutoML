@@ -1,3 +1,6 @@
+import numpy as np
+import pandas as pd
+
 from sklearn.metrics import roc_auc_score, mean_squared_error
 
 from lightautoml.tasks import Task
@@ -11,8 +14,13 @@ class TestTabularAutoMLXGB:
         # load and prepare data
         train, test = sampled_app_train_test
 
-        # run automl
-        automl = TabularAutoML(task=binary_task, general_params={"use_algos": [["xgb"]]})
+        # Use shallow trees for this small, imbalanced sample. Keep the same
+        # quality bounds across explicit folds and best-iteration prediction.
+        automl = TabularAutoML(
+            task=binary_task,
+            general_params={"use_algos": [["xgb"]]},
+            xgb_params={"default_params": {"max_depth": 3, "learning_rate": 0.05}},
+        )
         oof_predictions = automl.fit_predict(train, roles=sampled_app_roles, verbose=10)
         ho_predictions = automl.predict(test)
 
@@ -26,6 +34,24 @@ class TestTabularAutoMLXGB:
         assert ho_score > 0.69
 
         check_pickling(automl, ho_score, binary_task, test, target_name)
+
+    def test_binary_defaults_on_held_out_data(self, binary_task):
+        rng = np.random.RandomState(42)
+        data = pd.DataFrame(rng.normal(size=(400, 3)), columns=["a", "b", "c"])
+        data["target"] = (data.a + data.b > 0).astype(int)
+        train, test = data.iloc[:300], data.iloc[300:]
+        automl = TabularAutoML(
+            task=binary_task,
+            cpu_limit=1,
+            gpu_ids="",
+            general_params={"use_algos": [["xgb"]]},
+            reader_params={"cv": 3, "advanced_roles": False},
+            selection_params={"mode": 0},
+        )
+        oof = automl.fit_predict(train, roles={"target": "target"})
+        pred = automl.predict(test.drop(columns="target"))
+        assert roc_auc_score(train.target, oof.data.ravel()) > 0.9
+        assert roc_auc_score(test.target, pred.data.ravel()) > 0.9
 
     def test_fit_predict_multiclass(self, sampled_app_train_test):
         # load and prepare data

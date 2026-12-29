@@ -224,6 +224,8 @@ class BoostXGB(TabularMLAlgo, ImportanceEstimator):
                 callbacks=[early_stopping],
             )
 
+        # Persist the prediction policy so old pickles retain their all-tree predictions.
+        self._use_best_iteration = True
         val_pred = self._predict(model, dval)
 
         return model, val_pred
@@ -244,13 +246,17 @@ class BoostXGB(TabularMLAlgo, ImportanceEstimator):
         return pred
 
     def _predict(self, model: xgboost.Booster, data: xgboost.DMatrix) -> np.ndarray:
-        iteration_range = (0, 0)
-        best_iteration = getattr(model, "best_iteration", None)
-        if best_iteration is not None and self.params.get("booster", "gbtree") != "gblinear":
-            iteration_range = (0, best_iteration + 1)
         loss = self.task.losses["xgb"]
-        pred = model.predict(data, iteration_range=iteration_range, output_margin=loss.fobj is not None)
+        if not getattr(self, "_use_best_iteration", False):
+            return loss.bw_func(model.predict(data))
+        end = self._iteration_end(model)
+        pred = model.predict(data, iteration_range=(0, end), output_margin=loss.fobj is not None)
         return loss.bw_func(pred)
+
+    def _iteration_end(self, model: xgboost.Booster) -> int:
+        if getattr(self, "_use_best_iteration", False) and self.params.get("booster", "gbtree") != "gblinear":
+            return getattr(model, "best_iteration", -1) + 1
+        return 0
 
     def get_features_score(self) -> Series:
         """Computes feature importance as mean values of feature importance provided by xgboost per all models.
@@ -261,12 +267,18 @@ class BoostXGB(TabularMLAlgo, ImportanceEstimator):
         """
         assert self.is_fitted, "Model must be fitted to compute importance."
         imp = np.zeros(len(self.features))
+        linear = self.params.get("booster", "gbtree") == "gblinear"
         for model in self.models:
-            if hasattr(model, "best_iteration") and self.params.get("booster", "gbtree") != "gblinear":
-                model = model[: model.best_iteration + 1]
-            scores = model.get_score(importance_type="gain")
+            end = self._iteration_end(model)
+            if end:
+                model = model[:end]
+            scores = model.get_score(importance_type="weight" if linear else "gain")
             names = model.feature_names or [f"f{index}" for index in range(len(self.features))]
-            imp += np.array([scores.get(name, 0.0) for name in names])
+            if linear:
+                # Multiclass linear models have one coefficient per class.
+                imp += np.array([np.mean(np.abs(scores.get(name, 0.0))) for name in names])
+            else:
+                imp += np.array([scores.get(name, 0.0) for name in names])
 
         imp = imp / len(self.models)
 

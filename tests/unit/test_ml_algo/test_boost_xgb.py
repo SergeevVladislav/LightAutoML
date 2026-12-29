@@ -181,3 +181,25 @@ def test_linear_booster_prediction_does_not_slice_tree_iterations():
 
     assert np.isfinite(result.data).all()
     np.testing.assert_allclose(model.predict(dataset[40:]).data, result.data)
+    coefficients = model.models[0].get_score(importance_type="weight")
+    np.testing.assert_allclose(
+        model.get_features_score().reindex(["a", "b"]), [abs(coefficients["f0"]), abs(coefficients["f1"])]
+    )
+
+
+def test_legacy_pickle_preserves_all_tree_predictions():
+    data = np.arange(60, dtype=np.float32).reshape(-1, 1)
+    target = data[:, 0].copy()
+    target[40:] *= -1
+    dataset = NumpyDataset(data, ["a"], NumericRole(), Task("reg"), target=target)
+    model = BoostXGB(default_params={"n_estimators": 8, "nthread": 1, "verbose_eval": False})
+    valid = dataset[40:]
+    model.fit_predict(HoldoutIterator(dataset[:40], valid))
+    booster = model.models[0]
+    expected = booster.predict(xgboost.DMatrix(valid.data))
+    assert not np.allclose(model.predict(valid).data[:, 0], expected)
+
+    # Models serialized before the best-iteration change have no prediction policy flag.
+    model.__dict__.pop("_use_best_iteration", None)
+    restored = pickle.loads(pickle.dumps(model))
+    np.testing.assert_allclose(restored.predict(valid).data[:, 0], expected)
