@@ -14,6 +14,7 @@ import xgboost
 
 from ..common_metric import _valid_str_metric_names
 from ..common_metric import _valid_str_multiclass_metric_names
+from ..common_metric import mean_absolute_percentage_error
 from ..common_metric import mean_quantile_error
 from ..utils import infer_gib
 from .base import Loss
@@ -36,7 +37,7 @@ _xgb_reg_metrics_dict = {
     "mae": "mae",
     "r2": "rmse",
     "rmsle": "rmsle",
-    "mape": "mape",
+    "mape": mean_absolute_percentage_error,
     "quantile": mean_quantile_error,
     "huber": "mphe",
     # "fair": "",# TODO
