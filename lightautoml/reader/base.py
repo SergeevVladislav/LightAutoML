@@ -437,7 +437,10 @@ class PandasToPandasReader(Reader):
             for col in target.columns:
                 target_col, class_mapping = self.check_class_target(target[col])
                 self.class_mapping[col] = class_mapping
-                target[col] = target_col.values
+                if isinstance(target_col.dtype, pd.CategoricalDtype):
+                    target[col] = target_col.to_numpy(dtype=np.int32)
+                else:
+                    target[col] = target_col.values
 
             self._n_classes = len(target.columns) * 2
             # TODO: interpretation
@@ -452,6 +455,8 @@ class PandasToPandasReader(Reader):
         assert not target.isna().any(), "Nan in target detected"
         cnts = target.value_counts(dropna=False)
         if self.task.name == "multilabel":
+            # Categorical value_counts includes categories absent from this split.
+            cnts = cnts[cnts > 0]
             assert len(cnts) == 2, "Multilabel target columns must have exactly 2 unique values"
         unqiues = cnts.index.values
         srtd = np.sort(unqiues)
@@ -486,6 +491,17 @@ class PandasToPandasReader(Reader):
         # case - create mapping
         class_mapping = {n: x for (x, n) in enumerate(unqiues)}
         return target.map(class_mapping).astype(np.int32), class_mapping
+
+    def _encode_multilabel_target(self, target: DataFrame) -> DataFrame:
+        encoded = target.copy()
+        for col in target.columns:
+            mapping = self.class_mapping[col]
+            values = target[col] if mapping is None else target[col].map(mapping)
+            if not values.isin([0, 1]).all():
+                raise ValueError(f"Missing or unknown multilabel value in target column {col!r}")
+            if mapping is not None or isinstance(values.dtype, pd.CategoricalDtype):
+                encoded[col] = values.to_numpy(dtype=np.int32)
+        return encoded
 
     def _get_default_role_from_str(self, name) -> RoleType:
         """Get default role for string name according to automl's defaults and user settings.
@@ -598,9 +614,7 @@ class PandasToPandasReader(Reader):
                             name=col_name,
                         )
                     else:
-                        for col in val.columns:
-                            if self.class_mapping[col] is not None:
-                                val[col] = val[col].map(self.class_mapping[col])
+                        val = self._encode_multilabel_target(val)
 
                 kwargs[array_attr] = val
 
@@ -1127,9 +1141,7 @@ class DictToPandasSeqReader(PandasToPandasReader):
                     if len(val.shape) == 1:
                         val = Series(val.map(self.class_mapping).values, index=plain_data.index, name=col_name)
                     else:
-                        for col in val.columns:
-                            if self.class_mapping[col] is not None:
-                                val[col] = val[col].map(self.class_mapping[col])
+                        val = self._encode_multilabel_target(val)
                 kwargs[array_attr] = val
 
         dataset = PandasDataset(
