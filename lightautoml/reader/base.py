@@ -406,8 +406,9 @@ class PandasToPandasReader(Reader):
                 kwargs["folds"] = Series(folds, index=train_data.index)
         else:
             folds = np.asarray(kwargs["folds"])
-            if pd.isna(folds).any() or not np.array_equal(np.unique(folds), np.arange(len(pd.unique(folds)))):
-                raise ValueError("Explicit folds must be consecutive integer IDs starting at zero")
+            fold_ids = pd.unique(folds)
+            if len(fold_ids) < 2 or pd.isna(folds).any() or set(fold_ids) != set(range(len(fold_ids))):
+                raise ValueError("Explicit folds require at least two consecutive integer IDs starting at zero")
             kwargs["folds"] = Series(folds.astype(np.intp), index=train_data.index)
 
         # get dataset
@@ -462,7 +463,7 @@ class PandasToPandasReader(Reader):
         self._n_classes = len(unqiues)
 
         # if we have multiclass, cv parameter should be less or equal than quantity of samples in the smallest class
-        if self.task.name == "multiclass":
+        if self.task.name == "multiclass" and type(self.cv) is int and "folds" not in self.used_array_attrs:
             # smallest - quantity of samples in the smallest class
             target_val_counts = target.value_counts(dropna=False)
             smallest = int(target_val_counts.values[-1])

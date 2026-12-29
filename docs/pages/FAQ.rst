@@ -160,7 +160,7 @@ their own categorical processing and may retain fewer inputs. Validate the
 budget and quality on held-out data. For an independent cross-validation
 estimate of supervised selection, repeat the entire fit inside each outer
 training fold. A supplied ``folds`` role takes precedence over generated folds;
-use consecutive integer fold IDs starting at zero.
+use at least two consecutive integer fold IDs starting at zero.
 
 For an uplift T-learner, set the budget on the meta-learner:
 
@@ -194,6 +194,8 @@ input columns for prediction. The full input DataFrame can also be passed.
 ``get_feature_scores("accurate", data, random_state=42)`` measures the effect
 of a reproducible row permutation on the fitted model using a labeled DataFrame
 or file. Include the weights column to evaluate the weighted metric.
+For ``TabularUtilizedAutoML``, each permutation affects the same original input
+across all retained runs and the score is computed after blending.
 
 
 Configuration and resources

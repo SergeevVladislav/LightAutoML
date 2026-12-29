@@ -23,6 +23,7 @@ def pytest_configure(config):
         pass
 
 
+from sklearn.model_selection import StratifiedKFold
 from sklearn.model_selection import train_test_split
 
 from lightautoml.dataset.np_pd_dataset import NumpyDataset
@@ -44,6 +45,14 @@ def get_target_name(roles):
     for key, value in roles.items():
         if (key == "target") or isinstance(key, TargetRole):
             return value
+
+
+def _set_training_folds(train_data, strata):
+    # Explicit folds drive training. Match the split's stratification without
+    # using holdout rows or relying on the order of test execution.
+    splitter = StratifiedKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
+    for fold, (_, valid) in enumerate(splitter.split(strata, strata)):
+        train_data.loc[strata.index[valid], "__fold__"] = fold
 
 
 @pytest.fixture()
@@ -81,7 +90,7 @@ def uplift_data_train_test(sampled_app_roles, nrows=None):
             "report_dt": np.datetime64("2018-01-01"),
             "constant": 1,
             "allnan": np.nan,
-            "__fold__": np.random.randint(0, 5, len(data)),
+            "__fold__": np.random.RandomState(RANDOM_STATE).randint(0, 5, len(data)),
         },
         index=data.index,
     )
@@ -89,6 +98,7 @@ def uplift_data_train_test(sampled_app_roles, nrows=None):
 
     stratify_value = data[get_target_name(sampled_app_roles)] + 10 * data[sampled_app_roles["treatment"]]
     train, test = train_test_split(data, test_size=3000, stratify=stratify_value, random_state=42)
+    _set_training_folds(train, stratify_value.loc[train.index])
     test_target, test_treatment = (
         test[get_target_name(sampled_app_roles)].values.ravel(),
         test[sampled_app_roles["treatment"]].values.ravel(),
@@ -136,13 +146,15 @@ def sampled_app_train_test(nrows=None):
             "BIRTH_DATE": np.datetime64("2018-01-01") + data["DAYS_BIRTH"].astype(np.dtype("timedelta64[D]")),
             "EMP_DATE": np.datetime64("2018-01-01")
             + np.clip(data["DAYS_EMPLOYED"], None, 0).astype(np.dtype("timedelta64[D]")),
-            "__fold__": np.random.randint(0, 5, len(data)),
+            "__fold__": np.random.RandomState(RANDOM_STATE).randint(0, 5, len(data)),
         },
         index=data.index,
     )
     data = pd.concat([data.drop(columns=["DAYS_BIRTH", "DAYS_EMPLOYED", "SK_ID_CURR"]), dates], axis=1)
 
     train_data, test_data = train_test_split(data, test_size=0.2, stratify=data["TARGET"], random_state=RANDOM_STATE)
+
+    _set_training_folds(train_data, train_data["TARGET"])
 
     return train_data, test_data
 

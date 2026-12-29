@@ -169,7 +169,7 @@ def test_time_selection_holdout_respects_dates_in_unsorted_input():
     np.testing.assert_array_equal(folds[np.argsort(dates)], [0, 0, 1, 1, 2, 2])
 
 
-@pytest.mark.parametrize("bad", [[0, 2, 0, 2], [0, 1, np.nan, 1]])
+@pytest.mark.parametrize("bad", [[0, 2, 0, 2], [0, 1, np.nan, 1], [0, 0, 0, 0]])
 def test_invalid_fold_ids_fail_before_feature_selection(bad):
     from lightautoml.reader.base import PandasToPandasReader
 
@@ -177,3 +177,14 @@ def test_invalid_fold_ids_fail_before_feature_selection(bad):
     data = pd.DataFrame({"x": [3, 1, 5, 2], "outcome": [0, 1, 0, 1], "fold_id": bad})
     with pytest.raises(ValueError, match="Explicit folds"):
         reader.fit_read(data, roles={"target": "outcome", "folds": "fold_id"})
+
+
+def test_shared_budget_can_screen_multiclass_inputs_without_cv():
+    from lightautoml.pipelines.selection.input_budget import restrict_training_inputs
+    from lightautoml.reader.base import PandasToPandasReader
+
+    reader = PandasToPandasReader(Task("multiclass"), cv=None, advanced_roles=False)
+    data = pd.DataFrame({"x": np.arange(60), "signal": np.arange(60) % 3, "y": np.arange(60) % 3})
+    selected, roles = restrict_training_inputs(data, {"target": "y"}, reader, 1)
+    assert list(selected.columns) == ["signal", "y"]
+    assert roles == {"target": "y"}

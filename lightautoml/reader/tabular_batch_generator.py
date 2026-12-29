@@ -428,12 +428,12 @@ def read_data(
         if data.endswith(".feather"):
             # TODO: check about feather columns arg
             data = pd.read_feather(data)
-            if read_csv_params["usecols"] is not None:
+            if read_csv_params.get("usecols") is not None:
                 data = data[read_csv_params["usecols"]]
             return data, None
 
         if data.endswith(".parquet"):
-            return pd.read_parquet(data, columns=read_csv_params["usecols"]), None
+            return pd.read_parquet(data, columns=read_csv_params.get("usecols")), None
 
         else:
             return read_csv(data, n_jobs, **read_csv_params), None

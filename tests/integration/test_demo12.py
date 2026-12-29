@@ -21,9 +21,14 @@ def test_tabular_with_dates(sampled_app_train_test, binary_task):
     # create time series iterator that is passed as cv_func
     cv_iter = TimeSeriesIterator(train["EMP_DATE"].astype("datetime64[ns]"), n_splits=5, sorted_kfold=False)
 
+    for train_idx, valid_idx in cv_iter:
+        assert train.EMP_DATE.iloc[train_idx].max() <= train.EMP_DATE.iloc[valid_idx].min()
+
+    # Include a credit score with predictive signal across employment-date cohorts.
+    features = ["AMT_CREDIT", "AMT_ANNUITY", "EXT_SOURCE_2"]
     # train dataset may be passed as dict of np.ndarray
     train = {
-        "data": train[["AMT_CREDIT", "AMT_ANNUITY"]].values,
+        "data": train[features].values,
         "target": train["TARGET"].values,
     }
 
@@ -34,7 +39,7 @@ def test_tabular_with_dates(sampled_app_train_test, binary_task):
         timeout=200,
         debug=True,
     )
-    oof_pred = automl.fit_predict(train, train_features=["AMT_CREDIT", "AMT_ANNUITY"], cv_iter=cv_iter)
+    oof_pred = automl.fit_predict(train, train_features=features, cv_iter=cv_iter)
 
     with tempfile.TemporaryDirectory() as tmpdirname:
         # prediction can be made on file by

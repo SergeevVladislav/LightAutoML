@@ -153,3 +153,49 @@ def test_budget_with_separate_labeled_csv_validation(tmp_path):
     assert oof.shape == (len(valid), 1)
     assert len(model.reader.used_features) == 2
     np.testing.assert_allclose(oof.data, model.predict(valid[model.reader.used_features]).data)
+
+
+@pytest.mark.parametrize("fmt", ["parquet", "feather"])
+def test_accurate_importance_reads_labeled_columnar_files(tmp_path, fmt):
+    pytest.importorskip("pyarrow")
+    data = frame().drop(columns="arm")
+    model = automl(2)
+    model.fit_predict(data.iloc[:600], roles={"target": "target_risk", "weights": "weight"})
+    holdout = data.iloc[600:].reset_index(drop=True)
+    path = tmp_path / f"validation.{fmt}"
+    getattr(holdout, f"to_{fmt}")(path)
+    pd.testing.assert_frame_equal(
+        model.get_feature_scores("accurate", str(path)), model.get_feature_scores("accurate", holdout)
+    )
+
+
+def test_utilized_permutation_scores_the_entire_weighted_ensemble():
+    from lightautoml.addons.utilization.utilization import MLPipeForAutoMLWrapper
+    from lightautoml.automl.blend import MeanBlender
+    from lightautoml.automl.presets.tabular_presets import TabularUtilizedAutoML
+
+    data = frame()
+    holdout = data.iloc[600:].copy()
+    runs = [automl(), automl()]
+    predictions = []
+    for feature, run in zip(["risk", "signal"], runs):
+        train = data.iloc[:600][[feature, "target_risk", "weight"]]
+        predictions.append(run.fit_predict(train, roles={"target": "target_risk", "weights": "weight"}))
+
+    model = TabularUtilizedAutoML(Task("binary"), cpu_limit=1, gpu_ids="")
+    inner = MeanBlender()
+    inner.fit_predict(predictions, [MLPipeForAutoMLWrapper.from_automl(run) for run in runs], None)
+    model.outer_pipes = [MLPipeForAutoMLWrapper.from_blended(runs, inner)]
+    model.outer_blend.fit_predict([inner.predict(predictions)], model.outer_pipes, None)
+
+    def score(data):
+        return roc_auc_score(data.target_risk, model.predict(data).data.ravel(), sample_weight=data.weight)
+
+    before = holdout.copy()
+    scores = model.get_feature_scores("accurate", holdout, random_state=13).set_index("Feature").Importance
+    assert set(scores.index) == {"risk", "signal"}
+    for feature in scores.index:
+        changed = holdout.copy()
+        changed[feature] = np.random.RandomState(13).permutation(holdout[feature])
+        assert scores[feature] == pytest.approx(score(holdout) - score(changed))
+    pd.testing.assert_frame_equal(holdout, before)

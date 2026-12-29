@@ -1132,9 +1132,9 @@ class TabularUtilizedAutoML(TimeUtilization):
         """Calculate aggregated feature importances for the utilized preset.
 
         The ``fast`` method averages available selector importances across
-        fitted AutoML runs. The ``accurate`` method uses the first fitted
-        AutoML to measure permutation importance over the union of features
-        used by the utilized ensemble and requires ``data``.
+        fitted AutoML runs. The ``accurate`` method measures permutation
+        importance for the blended ensemble on labeled ``data``, using the
+        original inputs required by all retained runs.
 
         Args:
             calc_method: ``"fast"`` for averaged selector importances or
@@ -1188,20 +1188,43 @@ class TabularUtilizedAutoML(TimeUtilization):
         automl = self.outer_pipes[0].ml_algos[0].models[0][0]
         data, _ = read_data(data, features_names, self.cpu_limit, automl.read_csv_params)
 
-        used_feats = set()
-        for pipe in self.outer_pipes:
-            used_feats.update(pipe.ml_algos[0].models[0][0].collect_used_feats())
+        frame = data.reset_index(drop=True)
+        labeled = automl.reader.read(frame, add_array_attrs=True)
+        if labeled.target is None:
+            raise ValueError(f"Permutation importance requires labeled data with target {automl.reader.target}")
+        metric = self.task.get_dataset_metric()
 
-        fi = calc_feats_permutation_imps(
-            automl,
-            list(used_feats),
-            data,
-            automl.reader.target,
-            automl.task.get_dataset_metric(),
-            silent=silent,
-            random_state=random_state,
+        def score():
+            predictions = self.predict(frame)
+            predictions.target = np.asarray(labeled.target)
+            predictions.weights = None if labeled.weights is None else np.asarray(labeled.weights)
+            return metric(predictions)
+
+        # Each run has its own reader and stacking pipeline. Permute the original
+        # input once so every model sees the same row order before blending.
+        features = {
+            feature
+            for pipe in self.outer_pipes
+            for run in pipe.ml_algos[0].models[0]
+            for feature in run.reader.used_features
+        }
+        baseline = score()
+        permutation = np.random.RandomState(random_state).permutation(len(frame))
+        importances = []
+        for feature in sorted(features):
+            original = frame[feature]
+            frame[feature] = original.array.take(permutation)
+            importance = baseline - score()
+            frame[feature] = original
+            if not silent:
+                logger.info3(f"Permutation importance for {feature}: {importance:.7f}")
+            importances.append((feature, importance))
+
+        return (
+            pd.DataFrame(importances, columns=["Feature", "Importance"])
+            .sort_values("Importance", ascending=False)
+            .reset_index(drop=True)
         )
-        return fi
 
     def create_model_str_desc(self, pref_tab_num: int = 0, split_line_len: int = 80) -> str:
         res = "Final prediction for new objects = \n"
